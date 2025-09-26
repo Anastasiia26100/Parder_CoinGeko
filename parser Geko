@@ -1,0 +1,264 @@
+"""
+Продвинутые примеры использования CoinGecko парсера
+"""
+
+import time
+import matplotlib.pyplot as plt
+from datetime import datetime, timedelta
+from coingecko_parser import CoinGeckoParser
+
+def price_monitor(parser, coin_ids, interval_minutes=5, duration_hours=1):
+    """
+    Мониторинг цен в реальном времени
+    
+    Args:
+        parser: Экземпляр CoinGeckoParser
+        coin_ids: Список монет для мониторинга
+        interval_minutes: Интервал проверки в минутах
+        duration_hours: Продолжительность мониторинга в часах
+    """
+    print(f"🔄 Начинаем мониторинг цен на {duration_hours} час(ов)")
+    print(f"Монеты: {', '.join(coin_ids)}")
+    print(f"Интервал проверки: {interval_minutes} мин\n")
+    
+    end_time = datetime.now() + timedelta(hours=duration_hours)
+    
+    while datetime.now() < end_time:
+        print(f"⏰ {datetime.now().strftime('%H:%M:%S')}")
+        
+        prices = parser.get_multiple_prices(coin_ids)
+        if prices:
+            for coin_id, data in prices.items():
+                change_icon = "📈" if data['usd_24h_change'] > 0 else "📉"
+                print(f"{change_icon} {coin_id.title()}: ${data['usd']:,.4f} "
+                      f"({data['usd_24h_change']:+.2f}%)")
+        
+        print("-" * 50)
+        time.sleep(interval_minutes * 60)
+    
+    print("✅ Мониторинг завершен")
+
+def portfolio_tracker(parser, portfolio):
+    """
+    Отслеживание портфеля криптовалют
+    
+    Args:
+        parser: Экземпляр CoinGeckoParser  
+        portfolio: Словарь {coin_id: amount}
+    """
+    print("📊 Анализ портфеля криптовалют\n")
+    
+    coin_ids = list(portfolio.keys())
+    prices = parser.get_multiple_prices(coin_ids)
+    
+    if not prices:
+        print("❌ Не удалось получить данные о ценах")
+        return
+    
+    total_value = 0
+    portfolio_data = []
+    
+    print(f"{'Монета':<15} {'Количество':<12} {'Цена':<10} {'Стоимость':<12} {'24ч %':<8}")
+    print("=" * 70)
+    
+    for coin_id, amount in portfolio.items():
+        if coin_id in prices:
+            price = prices[coin_id]['usd']
+            value = amount * price
+            change_24h = prices[coin_id]['usd_24h_change']
+            
+            total_value += value
+            portfolio_data.append({
+                'coin': coin_id,
+                'amount': amount,
+                'price': price,
+                'value': value,
+                'change_24h': change_24h
+            })
+            
+            print(f"{coin_id.title():<15} {amount:<12.4f} ${price:<9.2f} "
+                  f"${value:<11.2f} {change_24h:+7.2f}%")
+    
+    print("=" * 70)
+    print(f"{'ИТОГО:':<15} {'':<12} {'':<10} ${total_value:<11.2f}")
+    
+    # Расчет общего изменения портфеля
+    total_change = sum(data['value'] * data['change_24h'] / 100 for data in portfolio_data)
+    portfolio_change_percent = (total_change / total_value) * 100
+    
+    print(f"\n💰 Общая стоимость портфеля: ${total_value:,.2f}")
+    print(f"📈 Изменение за 24ч: {portfolio_change_percent:+.2f}% (${total_change:+,.2f})")
+    
+    return portfolio_data, total_value
+
+def price_alerts(parser, alerts_config):
+    """
+    Система алертов по ценам
+    
+    Args:
+        parser: Экземпляр CoinGeckoParser
+        alerts_config: Словарь с настройками алертов
+                      {coin_id: {"above": price, "below": price}}
+    """
+    print("🔔 Система алертов по ценам активирована\n")
+    
+    coin_ids = list(alerts_config.keys())
+    
+    while True:
+        prices = parser.get_multiple_prices(coin_ids)
+        
+        if prices:
+            for coin_id, config in alerts_config.items():
+                if coin_id in prices:
+                    current_price = prices[coin_id]['usd']
+                    
+                    # Проверка алертов
+                    if "above" in config and current_price > config["above"]:
+                        print(f"🚨 АЛЕРТ: {coin_id.title()} выше ${config['above']:.2f}! "
+                              f"Текущая цена: ${current_price:.2f}")
+                    
+                    if "below" in config and current_price < config["below"]:
+                        print(f"🚨 АЛЕРТ: {coin_id.title()} ниже ${config['below']:.2f}! "
+                              f"Текущая цена: ${current_price:.2f}")
+        
+        time.sleep(300)  # Проверка каждые 5 минут
+
+def compare_coins(parser, coin_ids, metrics=None):
+    """
+    Сравнение криптовалют по различным метрикам
+    
+    Args:
+        parser: Экземпляр CoinGeckoParser
+        coin_ids: Список монет для сравнения
+        metrics: Список метрик для сравнения
+    """
+    if metrics is None:
+        metrics = ['current_price', 'market_cap', 'total_volume', 'price_change_percentage_24h']
+    
+    print("🔍 Сравнение криптовалют\n")
+    
+    # Получаем подробные данные
+    market_data = parser.get_market_data(per_page=250)
+    if not market_data:
+        print("❌ Не удалось получить рыночные данные")
+        return
+    
+    # Фильтруем нужные монеты
+    coins_data = {coin['id']: coin for coin in market_data if coin['id'] in coin_ids}
+    
+    print(f"{'Метрика':<25}", end='')
+    for coin_id in coin_ids:
+        if coin_id in coins_data:
+            print(f"{coin_id.title():<15}", end='')
+    print()
+    print("=" * (25 + len(coin_ids) * 15))
+    
+    for metric in metrics:
+        print(f"{metric.replace('_', ' ').title():<25}", end='')
+        
+        for coin_id in coin_ids:
+            if coin_id in coins_data:
+                value = coins_data[coin_id].get(metric, 'N/A')
+                
+                if isinstance(value, (int, float)):
+                    if 'price' in metric or 'volume' in metric or 'market_cap' in metric:
+                        if value > 1:
+                            print(f"${value:>13,.0f}", end='')
+                        else:
+                            print(f"${value:>13.4f}", end='')
+                    elif 'percentage' in metric:
+                        print(f"{value:>13.2f}%", end='')
+                    else:
+                        print(f"{value:>14,.0f}", end='')
+                else:
+                    print(f"{str(value):>14}", end='')
+        print()
+
+def generate_daily_report(parser):
+    """
+    Генерация ежедневного отчета по криптовалютам
+    """
+    print("📈 Ежедневный отчет по криптовалютам")
+    print(f"📅 {datetime.now().strftime('%d.%m.%Y %H:%M')}\n")
+    
+    # Получаем топ-20 монет
+    market_data = parser.get_market_data(per_page=20)
+    if not market_data:
+        print("❌ Не удалось получить данные")
+        return
+    
+    # Статистика рынка
+    total_market_cap = sum(coin['market_cap'] for coin in market_data if coin['market_cap'])
+    total_volume = sum(coin['total_volume'] for coin in market_data if coin['total_volume'])
+    
+    print("🌍 ОБЗОР РЫНКА:")
+    print(f"Общая капитализация топ-20: ${total_market_cap:,.0f}")
+    print(f"Общий объем торгов: ${total_volume:,.0f}")
+    
+    # Топ растущие
+    gainers = sorted([coin for coin in market_data if coin['price_change_percentage_24h'] > 0], 
+                    key=lambda x: x['price_change_percentage_24h'], reverse=True)[:5]
+    
+    print("\n🚀 ТОП РАСТУЩИЕ (24ч):")
+    for i, coin in enumerate(gainers, 1):
+        print(f"{i}. {coin['name']} ({coin['symbol'].upper()}): "
+              f"+{coin['price_change_percentage_24h']:.2f}%")
+    
+    # Топ падающие
+    losers = sorted([coin for coin in market_data if coin['price_change_percentage_24h'] < 0], 
+                   key=lambda x: x['price_change_percentage_24h'])[:5]
+    
+    print("\n📉 ТОП ПАДАЮЩИЕ (24ч):")
+    for i, coin in enumerate(losers, 1):
+        print(f"{i}. {coin['name']} ({coin['symbol'].upper()}): "
+              f"{coin['price_change_percentage_24h']:.2f}%")
+    
+    # Наибольший объем торгов
+    by_volume = sorted(market_data, key=lambda x: x['total_volume'] or 0, reverse=True)[:5]
+    
+    print("\n💹 НАИБОЛЬШИЙ ОБЪЕМ ТОРГОВ:")
+    for i, coin in enumerate(by_volume, 1):
+        print(f"{i}. {coin['name']}: ${coin['total_volume']:,.0f}")
+    
+    print("\n" + "="*60)
+
+def main():
+    """Демонстрация продвинутых функций"""
+    parser = CoinGeckoParser()
+    
+    print("🔧 Выберите функцию для демонстрации:\n")
+    print("1. Генерация ежедневного отчета")
+    print("2. Отслеживание портфеля")
+    print("3. Сравнение монет")
+    print("4. Мониторинг цен (5 минут)")
+    print("5. Все функции")
+    
+    choice = input("\nВведите номер (1-5): ").strip()
+    
+    if choice in ['1', '5']:
+        generate_daily_report(parser)
+        print("\n" + "="*80 + "\n")
+    
+    if choice in ['2', '5']:
+        # Пример портфеля
+        sample_portfolio = {
+            'bitcoin': 0.1,
+            'ethereum': 2.5,
+            'cardano': 1000,
+            'solana': 10
+        }
+        portfolio_tracker(parser, sample_portfolio)
+        print("\n" + "="*80 + "\n")
+    
+    if choice in ['3', '5']:
+        compare_coins(parser, ['bitcoin', 'ethereum', 'binancecoin', 'cardano'])
+        print("\n" + "="*80 + "\n")
+    
+    if choice in ['4', '5']:
+        # Короткий мониторинг для демонстрации
+        price_monitor(parser, ['bitcoin', 'ethereum'], interval_minutes=1, duration_hours=0.1)
+    
+    print("✅ Демонстрация завершена!")
+
+if __name__ == "__main__":
+    main()
